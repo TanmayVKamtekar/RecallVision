@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+open_clip_torch
+pillow
+python-multipart
+python-dotenv
+numpy
+httpx
+transformers<5.0.0
+ultralytics
