@@ -27,6 +27,23 @@ function getAIServiceHeaders() {
   };
 }
 
+function getAIServiceBaseUrl() {
+  const configuredUrl = process.env.AI_SERVICE_URL;
+
+  if (!configuredUrl) {
+    throw new Error("AI_SERVICE_URL is not configured");
+  }
+
+  // Remove trailing slashes to prevent URLs such as //embed-text.
+  const baseUrl = configuredUrl.trim().replace(/\/+$/, "");
+
+  if (!/^https?:\/\//i.test(baseUrl)) {
+    throw new Error("AI_SERVICE_URL must be a valid HTTP or HTTPS URL");
+  }
+
+  return baseUrl;
+}
+
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_BULK_FILES = 100;
 
@@ -88,7 +105,7 @@ async function createEmbedding(buffer, mimetype) {
   });
 
   const response = await axios.post(
-    `${process.env.AI_SERVICE_URL}/embed-image`,
+    `${getAIServiceBaseUrl()}/embed-image`,
     form,
     {
   headers: {
@@ -134,7 +151,7 @@ async function createImageAnalysis(buffer, mimetype) {
   });
 
   const response = await axios.post(
-  `${process.env.AI_SERVICE_URL}/analyze-image`,
+  `${getAIServiceBaseUrl()}/analyze-image`,
   form,
   {
     headers: {
@@ -1869,7 +1886,10 @@ router.get("/duplicates", async (req, res, next) => {
 
 router.get("/ai-search", async (req, res, next) => {
   try {
-    const AI_URL = process.env.AI_SERVICE_URL;
+    const AI_URL = process.env.AI_SERVICE_URL
+  ? getAIServiceBaseUrl()
+  : null;
+    
     const CURRENT_MODEL_VERSION = "openclip-vit-b-32-laion2b";
 
     if (!AI_URL) {
