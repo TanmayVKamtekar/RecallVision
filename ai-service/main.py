@@ -8,6 +8,11 @@ from contextlib import asynccontextmanager
 
 import open_clip
 import torch
+import os
+import hmac
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from PIL import Image, ImageStat, UnidentifiedImageError
@@ -115,6 +120,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# ==========================================
+# AI SERVICE AUTHENTICATION
+# ==========================================
+
+@app.middleware("http")
+async def verify_ai_service_token(request: Request, call_next):
+    # Health checks remain accessible for monitoring.
+    if request.url.path in {"/", "/health"}:
+        return await call_next(request)
+
+    expected_token = os.getenv("AI_SERVICE_TOKEN")
+
+    if not expected_token:
+        logger.error("AI_SERVICE_TOKEN is not configured.")
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "AI service authentication is not configured."},
+        )
+
+    provided_token = request.headers.get("x-ai-service-token", "")
+
+    if not hmac.compare_digest(provided_token, expected_token):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Unauthorized AI service request."},
+        )
+
+    return await call_next(request)
 
 # ==========================================
 # REQUEST MODELS

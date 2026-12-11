@@ -11,6 +11,21 @@ const protect = require("../middleware/auth");
 const { normalizeTags, escapeRegex } = require("../utils/validators");
 
 const router = express.Router();
+// ==========================================
+// AI SERVICE AUTHENTICATION
+// ==========================================
+
+function getAIServiceHeaders() {
+  const token = process.env.AI_SERVICE_TOKEN;
+
+  if (!token) {
+    throw new Error("AI_SERVICE_TOKEN is not configured");
+  }
+
+  return {
+    "x-ai-service-token": token,
+  };
+}
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_BULK_FILES = 100;
@@ -76,10 +91,13 @@ async function createEmbedding(buffer, mimetype) {
     `${process.env.AI_SERVICE_URL}/embed-image`,
     form,
     {
-      headers: form.getHeaders(),
-      timeout: 180000,
-      maxBodyLength: 6 * 1024 * 1024,
-    }
+  headers: {
+    ...form.getHeaders(),
+    ...getAIServiceHeaders(),
+  },
+  timeout: 180000,
+  maxBodyLength: 6 * 1024 * 1024,
+}
   );
 
   const embedding = response.data?.embedding;
@@ -116,14 +134,17 @@ async function createImageAnalysis(buffer, mimetype) {
   });
 
   const response = await axios.post(
-    `${process.env.AI_SERVICE_URL}/analyze-image`,
-    form,
-    {
-      headers: form.getHeaders(),
-      timeout: 240000,
-      maxBodyLength: 6 * 1024 * 1024,
-    }
-  );
+  `${process.env.AI_SERVICE_URL}/analyze-image`,
+  form,
+  {
+    headers: {
+      ...form.getHeaders(),
+      ...getAIServiceHeaders(),
+    },
+    timeout: 240000,
+    maxBodyLength: 6 * 1024 * 1024,
+  }
+);
 
   const data = response.data;
 
@@ -1879,10 +1900,16 @@ router.get("/ai-search", async (req, res, next) => {
 
     // Generate text embedding using the same OpenCLIP model.
     const aiResponse = await axios.post(
-      `${AI_URL}/embed-text`,
-      { query },
-      { timeout: 60000 }
-    );
+  `${AI_URL}/embed-text`,
+  { query },
+  {
+    headers: {
+      "Content-Type": "application/json",
+      ...getAIServiceHeaders(),
+    },
+    timeout: 60000,
+  }
+);
 
     const queryVector = aiResponse.data?.embedding;
     const queryModelVersion = aiResponse.data?.modelVersion;
