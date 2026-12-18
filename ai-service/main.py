@@ -5,17 +5,20 @@ import io
 import logging
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import open_clip
 import torch
 import os
 import hmac
 
+from dotenv import load_dotenv
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from PIL import Image, ImageStat, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from transformers import BlipForConditionalGeneration, BlipProcessor
 from ultralytics import YOLO
@@ -24,6 +27,13 @@ from ultralytics import YOLO
 # ==========================================
 # CONFIGURATION
 # ==========================================
+
+# Load ai-service/.env regardless of the current working directory.
+# Existing process environment variables take precedence.
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_FILE, override=False)
+
+AI_SERVICE_TOKEN = os.getenv("AI_SERVICE_TOKEN", "").strip()
 
 DEVICE = "cpu"
 
@@ -109,6 +119,16 @@ def load_models():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fail during startup instead of accepting requests and returning 503
+    # repeatedly when the secret is missing.
+    if not AI_SERVICE_TOKEN:
+        logger.critical(
+            "AI_SERVICE_TOKEN is missing. Configure it in ai-service/.env "
+            "or the process environment before starting the service."
+        )
+        raise RuntimeError("AI_SERVICE_TOKEN is not configured.")
+
+    logger.info("AI service authentication is configured.")
     load_models()
     yield
     logger.info("RecallVision AI service shutting down.")
@@ -130,18 +150,9 @@ async def verify_ai_service_token(request: Request, call_next):
     if request.url.path in {"/", "/health"}:
         return await call_next(request)
 
-    expected_token = os.getenv("AI_SERVICE_TOKEN")
-
-    if not expected_token:
-        logger.error("AI_SERVICE_TOKEN is not configured.")
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "AI service authentication is not configured."},
-        )
-
     provided_token = request.headers.get("x-ai-service-token", "")
 
-    if not hmac.compare_digest(provided_token, expected_token):
+    if not hmac.compare_digest(provided_token, AI_SERVICE_TOKEN):
         return JSONResponse(
             status_code=401,
             content={"detail": "Unauthorized AI service request."},
@@ -439,9 +450,15 @@ def detect_objects(image: Image.Image) -> list:
 
 @app.get("/")
 def health():
+    models_loaded = all([
+        clip_model is not None,
+        caption_model is not None,
+        detection_model is not None,
+    ])
+
     return {
         "service": "RecallVision AI",
-        "status": "ready",
+        "status": "ready" if models_loaded else "loading",
         "device": DEVICE,
         "models": {
             "embedding": CLIP_MODEL_NAME,
